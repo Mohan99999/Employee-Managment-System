@@ -1,9 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 
-/**
- * Returns the current auth token from localStorage.
- * If no token exists, navigates to /login and returns null.
- */
+
 export function useAuth() {
   const navigate = useNavigate()
 
