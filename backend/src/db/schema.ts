@@ -1,13 +1,19 @@
-import { pgTable, serial, text, varchar, boolean, integer, timestamp, uniqueIndex, jsonb, doublePrecision, index } from 'drizzle-orm/pg-core';
+import { pgTable, serial, text, varchar, boolean, integer, timestamp, uniqueIndex, jsonb, doublePrecision, index, date } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
   email: varchar('email', { length: 255 }).notNull().unique(),
   password: text('password').notNull(),
-  role: varchar('role', { length: 50 }).default('user'),
+  role: varchar('role', { length: 50 }).default('employee'),
   isVerified: boolean('is_verified').default(false),
   verificationToken: text('verification_token'),
+  employeeId: integer('employee_id').references(() => employees.id, { onDelete: 'set null' }),
+  status: varchar('status', { length: 20 }).default('pending_activation'), // 'active', 'inactive', 'pending_activation'
+  mustChangePassword: boolean('must_change_password').default(false),
+  tempPasswordExpiresAt: timestamp('temp_password_expires_at'),
+  passwordSetAt: timestamp('password_set_at'),
+  createdBy: integer('created_by'),
 });
 
 export const employees = pgTable('employees', {
@@ -16,10 +22,14 @@ export const employees = pgTable('employees', {
   email: varchar('email', { length: 255 }).notNull().unique(),
   phone: varchar('phone', { length: 10 }),
   department: varchar('department', { length: 100 }),
-  role: varchar('role', { length: 100 }),
+  role: varchar('role', { length: 100 }).default('employee'),
   salary: integer('salary'),
   status: varchar('status', { length: 20 }).default('active'), // 'active' or 'resigned'
-  joiningDate: text('joining_date'),
+  joiningDate: date('joining_date'),
+  photo: text('photo'), // Stores the URL or file path to the image
+  dob: date('dob'), // Date of birth
+  gender: varchar('gender', { length: 20 }), // 'Male', 'Female', 'Other'
+  address: text('address'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 
@@ -100,3 +110,4 @@ export const generatedDocuments = pgTable('generated_documents', {
   // Fast Tab Switching and Sorting
   index('gen_doc_status_date_idx').on(t.status, t.createdAt),
 ]);
+

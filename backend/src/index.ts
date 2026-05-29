@@ -10,6 +10,7 @@ import dashboard from './routes/dashboard.js'
 import payroll from './routes/payroll.js'
 import templates from './routes/templates.js'
 import documents from './routes/documents.js'
+import self from './routes/self.js'
 
 const app = new Hono()
 
@@ -17,7 +18,10 @@ const app = new Hono()
 app.use('*', logger())
 
 // Enable CORS for the frontend
-app.use('/*', cors())
+app.use('/*', cors({
+  origin: '*'
+
+}))
 
 // Base route
 app.get('/', (c) => {
@@ -33,6 +37,7 @@ app.route('/dashboard', dashboard)
 app.route('/payroll', payroll)
 app.route('/templates', templates)
 app.route('/documents', documents)
+app.route('/self', self)
 
 const port = Number(process.env.PORT) || 5000;
 serve({

@@ -16,5 +16,9 @@ export const createEmployeeSchema = z.object({
   role: z.string().optional(),
   salary: z.number().optional(),
   status: z.enum(['active', 'resigned']).default('active').optional(),
-  joiningDate: z.string().optional(),
+  joiningDate: z.string().date("Must be a valid date").optional(),
+  dob: z.string().date("Must be a valid date").optional(),
+  gender: z.enum(['Male', 'Female', 'Other']).optional(),
+  photo: z.string().url("Must be a valid URL").optional(),
+  address: z.string().optional(),
 });

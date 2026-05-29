@@ -26,6 +26,9 @@ function PayrollPage() {
 
   const [currentDate, setCurrentDate] = useState(dayjs())
 
+  // Check if the viewed month is strictly in the past compared to the real current date
+  const isMonthEnded = currentDate.endOf('month').isBefore(dayjs());
+
   const monthParam = currentDate.format('MM')
   const yearParam = currentDate.format('YYYY')
 
@@ -157,6 +160,7 @@ function PayrollPage() {
         onPageChange={(page) => navigate({ search: (old: any) => ({ ...old, page }) })}
         limit={limitParam}
         onLimitChange={(limit) => navigate({ search: (old: any) => ({ ...old, limit, page: 1 }) })}
+        isMonthEnded={isMonthEnded}
       />
     </main>
   )

@@ -26,7 +26,7 @@ const employee = new Hono()
 // Apply auth middleware to all routes in this router
 employee.use('*', authMiddleware)
 
-employee.post('/', zValidator('json', createEmployeeSchema, onValidationError), async (c) => {
+employee.post('/', requireRole('admin'), zValidator('json', createEmployeeSchema, onValidationError), async (c) => {
   try {
     const data = c.req.valid('json');
 
@@ -47,7 +47,7 @@ employee.post('/', zValidator('json', createEmployeeSchema, onValidationError), 
   }
 });
 
-employee.get('/', async (c) => {
+employee.get('/', requireRole('admin'), async (c) => {
   try {
     const department = c.req.query('department')
     const status = c.req.query('status')
@@ -125,6 +125,13 @@ employee.get('/:id', async (c) => {
     if (isNaN(id)) {
       return c.json({ success: false, message: 'Invalid employee ID' }, 400);
     }
+
+    const user = (c as any).get('user');
+    // Security check: Only admins can view any profile. Regular users can only view their own.
+    if (user.role !== 'admin' && user.employeeId?.toString() !== id.toString()) {
+      return c.json({ success: false, message: 'Forbidden: You can only view your own profile' }, 403);
+    }
+
     const [employee] = await db.select().from(employees).where(eq(employees.id, id)).limit(1);
     if (!employee) {
       return c.json({ success: false, message: 'Employee not found' }, 404);

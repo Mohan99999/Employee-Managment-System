@@ -11,6 +11,15 @@ export const authMiddleware = async (c: any, next: any) => {
   const token = authHeader.split(' ')[1];
   try {
     const payload = await verify(token, JWT_SECRET, 'HS256');
+
+    if (payload.scope === 'first_login_password_change') {
+      const allowedPaths = ['/update-password', '/me', '/logout'];
+      const isAllowed = allowedPaths.some(p => c.req.path.endsWith(p));
+      if (!isAllowed) {
+        return c.json({ success: false, message: 'Forbidden: You must change your temporary password first' }, 403);
+      }
+    }
+
     c.set('user', payload);
     await next();
   } catch (error) {
@@ -18,7 +27,7 @@ export const authMiddleware = async (c: any, next: any) => {
   }
 };
 
-export const requireRole = (role: 'admin' | 'user') => {
+export const requireRole = (role: 'admin' | 'employee') => {
   return async (c: any, next: any) => {
     const user = c.get('user');
     if (!user || user.role !== role) {

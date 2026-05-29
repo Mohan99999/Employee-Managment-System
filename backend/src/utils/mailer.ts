@@ -1,4 +1,6 @@
 import nodemailer from 'nodemailer';
+import ejs from 'ejs';
+import path from 'path';
 
 let transporter: nodemailer.Transporter;
 
@@ -44,7 +46,7 @@ export async function sendOTP(email: string, otp: string, context: 'verification
   try {
     const senderEmail = process.env.SMTP_FROM_EMAIL || 'valaparlamohan123@gmail.com';
     console.log(`[${context}] Attempting to send email to ${email} from ${senderEmail}...`);
-    
+
     const info = await tr.sendMail({
       from: `"EMS Admin" <${senderEmail}>`,
       to: email,
@@ -62,5 +64,35 @@ export async function sendOTP(email: string, otp: string, context: 'verification
     }
   } catch (error) {
     console.error(`Failed to send ${context} email:`, error);
+  }
+}
+
+export async function sendAccountCreatedEmail(email: string, tempPassword: string, name: string) {
+  const tr = await getTransporter();
+
+  try {
+    const senderEmail = process.env.SMTP_FROM_EMAIL || 'valaparlamohan123@gmail.com';
+    console.log(`[Account Creation] Attempting to send email to ${email} from ${senderEmail}...`);
+
+    const templatePath = path.join(process.cwd(), 'src', 'templates', 'welcome.ejs');
+    const emailHtml = await ejs.renderFile(templatePath, { tempPassword, name, email });
+
+    const info = await tr.sendMail({
+      from: `"EMS Admin" <${senderEmail}>`,
+      to: email,
+      subject: "Welcome to EMS - Your Portal Account",
+      text: `Welcome ${name}! Your account has been created. Your login email is ${email}. Your temporary password is: ${tempPassword}. Please log in and change your password immediately.`,
+      html: emailHtml
+    });
+
+    const useRealSmtp = process.env.SMTP_HOST &&
+      process.env.SMTP_USER &&
+      process.env.SMTP_USER !== 'your-email@gmail.com';
+
+    if (!useRealSmtp) {
+      console.log(`[Account Creation] Preview URL: %s`, nodemailer.getTestMessageUrl(info));
+    }
+  } catch (error) {
+    console.error(`Failed to send Account Creation email:`, error);
   }
 }

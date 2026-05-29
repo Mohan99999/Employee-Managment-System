@@ -53,7 +53,7 @@ auth.post('/signup', signupLimiter, zValidator('json', signupSchema, onValidatio
       name,
       email,
       password: hashedPassword,
-      role: 'admin',
+      role: 'employee',
       isVerified: false,
       verificationToken
     }).returning();
@@ -153,6 +153,13 @@ auth.post('/login', loginLimiter, zValidator('json', loginSchema, onValidationEr
       }, 403);
     }
 
+    if (user.status === 'inactive') {
+      return c.json({
+        success: false,
+        message: 'Account is inactive'
+      }, 403);
+    }
+
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
       return c.json({
@@ -161,10 +168,37 @@ auth.post('/login', loginLimiter, zValidator('json', loginSchema, onValidationEr
       }, 401);
     }
 
+    if (user.mustChangePassword) {
+      const payload = {
+        userId: user.id,
+        email: user.email,
+        role: user.role,
+        employeeId: user.employeeId,
+        scope: 'first_login_password_change',
+        exp: Math.floor(Date.now() / 1000) + 60 * 15,
+      };
+      const accessToken = await sign(payload, JWT_SECRET);
+
+      return c.json({
+        success: true,
+        accessToken, // For compatibility
+        token: accessToken,
+        requiresPasswordChange: true,
+        mustChangePassword: true,
+        user: {
+          userId: user.id,
+          employeeId: user.employeeId,
+          role: user.role,
+          status: user.status
+        }
+      });
+    }
+
     const payload = {
       userId: user.id,
       email: user.email,
       role: user.role,
+      employeeId: user.employeeId,
       exp: Math.floor(Date.now() / 1000) + 60 * 15,
     };
     const accessToken = await sign(payload, JWT_SECRET);
@@ -183,7 +217,8 @@ auth.post('/login', loginLimiter, zValidator('json', loginSchema, onValidationEr
         id: user.id.toString(),
         name: user.name,
         email: user.email,
-        role: user.role
+        role: user.role,
+        employeeId: user.employeeId ? user.employeeId.toString() : null
       },
       accessToken,
       refreshToken
@@ -226,6 +261,7 @@ auth.post('/refreshToken', async (c) => {
       userId: user.id,
       email: user.email,
       role: user.role,
+      employeeId: user.employeeId,
       exp: Math.floor(Date.now() / 1000) + 60 * 15,
     };
     const newAccessToken = await sign(newPayload, JWT_SECRET);
@@ -257,7 +293,10 @@ auth.get('/me', authMiddleware, async (c) => {
       id: dbUser.id.toString(),
       name: dbUser.name,
       email: dbUser.email,
-      role: dbUser.role
+      role: dbUser.role,
+      employeeId: dbUser.employeeId ? dbUser.employeeId.toString() : null,
+      status: dbUser.status,
+      mustChangePassword: dbUser.mustChangePassword
     }
   });
 });
@@ -279,9 +318,46 @@ auth.post('/update-password', authMiddleware, zValidator('json', updatePasswordS
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await db.update(users).set({ password: hashedPassword }).where(eq(users.id, user.userId));
+    await db.update(users).set({ 
+      password: hashedPassword,
+      mustChangePassword: false,
+      tempPasswordExpiresAt: null,
+      status: 'active',
+      passwordSetAt: new Date()
+    }).where(eq(users.id, user.userId));
+    
+    // Issue a new normal JWT
+    const [updatedUser] = await db.select().from(users).where(eq(users.id, user.userId)).limit(1);
+    
+    const payload = {
+      userId: updatedUser.id,
+      email: updatedUser.email,
+      role: updatedUser.role,
+      employeeId: updatedUser.employeeId,
+      exp: Math.floor(Date.now() / 1000) + 60 * 15,
+    };
+    const accessToken = await sign(payload, JWT_SECRET);
 
-    return c.json({ success: true, message: 'Password updated successfully' });
+    const refreshTokenPayload = {
+      userId: updatedUser.id,
+      type: 'refresh',
+      exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60, // 7 days
+    };
+    const refreshToken = await sign(refreshTokenPayload, JWT_SECRET);
+
+    return c.json({ 
+      success: true, 
+      message: 'Password updated successfully',
+      accessToken,
+      refreshToken,
+      user: {
+        id: updatedUser.id.toString(),
+        name: updatedUser.name,
+        email: updatedUser.email,
+        role: updatedUser.role,
+        employeeId: updatedUser.employeeId ? updatedUser.employeeId.toString() : null
+      }
+    });
   } catch (error) {
     return c.json({ success: false, message: 'Internal server error' }, 500);
   }

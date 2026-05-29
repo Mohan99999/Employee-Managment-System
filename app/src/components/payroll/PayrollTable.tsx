@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu"
 import { Button } from "../ui/button"
+import { toast } from "sonner"
 
 export interface PayrollEmployee {
   id: string
@@ -59,6 +60,7 @@ interface PayrollTableProps {
   onPageChange: (val: number) => void
   limit: number
   onLimitChange: (val: number) => void
+  isMonthEnded?: boolean
 }
 
 export function PayrollTable({ 
@@ -79,7 +81,8 @@ export function PayrollTable({
   page,
   onPageChange,
   limit,
-  onLimitChange
+  onLimitChange,
+  isMonthEnded = true
 }: PayrollTableProps) {
   const [previewEmployee, setPreviewEmployee] = useState<PayrollEmployee | null>(null)
 
@@ -214,9 +217,19 @@ export function PayrollTable({
             <Download size={14} strokeWidth={2.5} /> Export all PDFs
           </Button>
           <Button
-            onClick={onGenerateSelected}
-            disabled={selectedIds.length === 0}
-            className="bg-[#658354] hover:bg-[#4b6043] text-white border-0 rounded-xl px-4 h-10 font-bold text-[12px] transition-all flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={() => {
+              if (!isMonthEnded) {
+                toast.error("Payroll generation unlocks at the end of the month.")
+                return
+              }
+              if (onGenerateSelected) onGenerateSelected()
+            }}
+            disabled={selectedIds.length === 0 && isMonthEnded}
+            className={cn(
+              "bg-[#658354] text-white border-0 rounded-xl px-4 h-10 font-bold text-[12px] transition-all flex items-center gap-2 shadow-sm",
+              isMonthEnded ? "hover:bg-[#4b6043] cursor-pointer" : "opacity-50 cursor-not-allowed",
+              selectedIds.length === 0 && isMonthEnded ? "opacity-50 cursor-not-allowed hover:bg-[#658354]" : ""
+            )}
           >
             <Zap size={13} strokeWidth={2.5} fill="white" /> Generate selected ({selectedIds.length})
           </Button>

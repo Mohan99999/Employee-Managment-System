@@ -1,10 +1,12 @@
 import { Hono } from 'hono'
 import { db } from '../db/index.js'
-import { users } from '../db/schema.js'
+import { users, employees } from '../db/schema.js'
 import { eq } from 'drizzle-orm'
 import bcrypt from 'bcrypt'
+import crypto from 'crypto'
 import { zValidator } from '@hono/zod-validator'
 import { signupSchema } from '../schemas/auth.js'
+import { sendAccountCreatedEmail } from '../utils/mailer.js'
 import { authMiddleware, requireRole } from '../middleware/auth.js'
 import { z } from 'zod'
 
@@ -102,7 +104,7 @@ admin.delete('/:id', async (c) => {
 });
 
 // PATCH /admin/users/:id/role
-admin.patch('/:id/role', zValidator('json', z.object({ role: z.enum(['admin', 'user']) }), onValidationError), async (c) => {
+admin.patch('/:id/role', zValidator('json', z.object({ role: z.enum(['admin', 'employee']) }), onValidationError), async (c) => {
   try {
     const id = Number(c.req.param('id'));
     const { role } = c.req.valid('json');
@@ -119,6 +121,117 @@ admin.patch('/:id/role', zValidator('json', z.object({ role: z.enum(['admin', 'u
 
     return c.json({ success: true, message: 'User role updated successfully' });
   } catch (error) {
+    return c.json({ success: false, message: 'Internal server error' }, 500);
+  }
+});
+
+// POST /admin/create-employee-account
+admin.post('/create-employee-account', zValidator('json', z.object({ employeeId: z.number(), email: z.string().email() }), onValidationError), async (c) => {
+  try {
+    const { employeeId, email } = c.req.valid('json');
+    const adminUser = (c as any).get('user');
+
+    // Check employee exists
+    const [employee] = await db.select().from(employees).where(eq(employees.id, employeeId)).limit(1);
+    if (!employee) {
+      return c.json({ success: false, message: 'Employee not found' }, 404);
+    }
+
+    // Check no user already linked to this employee
+    const [existingLinkedUser] = await db.select().from(users).where(eq(users.employeeId, employeeId)).limit(1);
+    if (existingLinkedUser) {
+      return c.json({ success: false, message: 'User account already exists for this employee' }, 400);
+    }
+
+    // Check if email already taken
+    const [existingEmailUser] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    if (existingEmailUser) {
+      return c.json({ success: false, message: 'Email is already taken by another user' }, 400);
+    }
+
+    // Generate credentials
+    const tempPassword = crypto.randomBytes(8).toString('hex');
+    const hashedPassword = await bcrypt.hash(tempPassword, 10);
+
+    const tempPasswordExpiresAt = new Date();
+    tempPasswordExpiresAt.setDate(tempPasswordExpiresAt.getDate() + 7); // 7 days from now
+
+    // Insert user
+    await db.insert(users).values({
+      name: employee.name,
+      email: email,
+      password: hashedPassword,
+      role: 'employee',
+      status: 'pending_activation',
+      isVerified: true,
+      mustChangePassword: true,
+      tempPasswordExpiresAt: tempPasswordExpiresAt,
+      employeeId: employeeId,
+      createdBy: adminUser.userId
+    });
+
+    // Send email
+    await sendAccountCreatedEmail(email, tempPassword, employee.name);
+
+    return c.json({ success: true, message: 'Employee account created successfully' });
+  } catch (error) {
+    console.error('Failed to create employee account:', error);
+    return c.json({ success: false, message: 'Internal server error' }, 500);
+  }
+});
+
+// POST /admin/users/:userId/reset-temp-password
+admin.post('/:userId/reset-temp-password', async (c) => {
+  try {
+    const userIdStr = c.req.param('userId');
+    const userId = parseInt(userIdStr, 10);
+
+    if (isNaN(userId)) {
+      return c.json({ success: false, message: 'Invalid user ID' }, 400);
+    }
+
+    // 1. Fetch user & validate state
+    const [targetUser] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+
+    if (!targetUser) {
+      return c.json({ success: false, message: 'User not found' }, 404);
+    }
+
+    if (targetUser.role !== 'employee') {
+      return c.json({ success: false, message: 'User is not eligible for a reset' }, 400);
+    }
+
+    // 2. Generate new credentials
+    const tempPassword = crypto.randomBytes(8).toString('hex');
+    const hashedPassword = await bcrypt.hash(tempPassword, 10);
+
+    const tempPasswordExpiresAt = new Date();
+    tempPasswordExpiresAt.setDate(tempPasswordExpiresAt.getDate() + 7);
+
+    // 3. Update users table with new hashed password
+    await db
+      .update(users)
+      .set({
+        password: hashedPassword,
+        mustChangePassword: true,
+        tempPasswordExpiresAt: tempPasswordExpiresAt,
+        status: 'pending_activation'
+      })
+      .where(eq(users.id, userId));
+
+    // 4. Send email
+    await sendAccountCreatedEmail(targetUser.email, tempPassword, targetUser.name);
+
+    return c.json({
+      success: true,
+      message: 'Temporary password reset and email sent successfully',
+      userId: userId,
+      employeeId: targetUser.employeeId,
+      email: targetUser.email,
+      expiresAt: tempPasswordExpiresAt.toISOString()
+    });
+  } catch (error) {
+    console.error('Failed to reset temp password:', error);
     return c.json({ success: false, message: 'Internal server error' }, 500);
   }
 });
